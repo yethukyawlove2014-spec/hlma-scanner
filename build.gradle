@@ -1,20 +1,28 @@
-buildscript {
-    repositories {
-        google()
-        mavenCentral()
-    }
-    dependencies {
-        classpath "com.android.tools.build:gradle:8.5.2"
-    }
-}
+apply plugin: 'com.android.application'
 
-allprojects {
-    repositories {
-        google()
-        mavenCentral()
-    }
-}
+android {
+    namespace "com.example.hlmalauncher"
+    compileSdk 34
 
-task clean(type: Delete) {
-    delete rootProject.buildDir
+    defaultConfig {
+        applicationId "com.example.hlmalauncher"
+        minSdk 26
+        targetSdk 34
+        versionCode 4
+        versionName "4.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
 }
