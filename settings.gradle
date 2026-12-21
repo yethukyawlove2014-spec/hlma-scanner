@@ -1,0 +1,2 @@
+rootProject.name = "HLMA Scanner"
+include ':app'
