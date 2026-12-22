@@ -64,13 +64,14 @@ public class MainActivity extends Activity {
     private volatile String portalBase = null;
     private volatile String sessionId = null;
     private volatile String lastErrorReason = null;
+    private volatile String lastDebugLine = "No response yet.";
     private int testedCount = 0;
     private int hitsCount = 0;
     private int limitsCount = 0;
     private int errorsCount = 0;
     private int sessionUses = 0;
 
-    private TextView sessionTv, statusHdr, statusTarget, statusStats, hitsTv, dbTv;
+    private TextView sessionTv, statusHdr, statusTarget, statusStats, hitsTv, debugTv, dbTv;
     private EditText urlInput, modeInput, lenInput, preInput, thrInput, delInput;
     private CheckBox cbCont, cbSound;
 
@@ -135,9 +136,11 @@ public class MainActivity extends Activity {
             conn.setReadTimeout(timeoutMs);
             conn.setInstanceFollowRedirects(true);
             conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 11) Mobile Safari/537.36");
+            conn.setRequestProperty("Accept", "application/json, text/plain, */*");
+            conn.setRequestProperty("Referer", DEFAULT_PORTAL_BASE + "/");
             if (jsonBody != null) {
                 conn.setDoOutput(true);
-                conn.setRequestProperty("Content-Type", "application/json");
+                conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
                 try (OutputStream os = conn.getOutputStream()) {
                     os.write(jsonBody.getBytes(StandardCharsets.UTF_8));
                 }
@@ -153,22 +156,31 @@ public class MainActivity extends Activity {
                     while ((line = br.readLine()) != null) sb.append(line);
                 }
             }
-            if (code >= 400 && sb.length() == 0) {
+            String body = sb.toString();
+            if (code >= 400) {
                 lastErrorReason = "HTTP " + code;
-                return null;
+                lastDebugLine = "HTTP " + code + " -> " + trimPreview(body, 140);
+                return body.isEmpty() ? null : body;
             }
             lastErrorReason = null;
-            return sb.toString();
+            return body;
         } catch (Exception e) {
             String msg = e.getClass().getSimpleName();
             if (e.getMessage() != null && !e.getMessage().isEmpty()) {
                 msg += ": " + e.getMessage();
             }
             lastErrorReason = msg;
+            lastDebugLine = "ERR -> " + trimPreview(msg, 140);
             return null;
         } finally {
             if (conn != null) conn.disconnect();
         }
+    }
+
+    private String trimPreview(String s, int maxLen) {
+        if (s == null) return "";
+        String clean = s.replaceAll("\\s+", " ").trim();
+        return clean.length() > maxLen ? clean.substring(0, maxLen) + "..." : clean;
     }
 
     private String extractSid(String text) {
@@ -180,9 +192,10 @@ public class MainActivity extends Activity {
         };
         for (String p : patterns) {
             Matcher m = Pattern.compile(p, Pattern.CASE_INSENSITIVE).matcher(text.trim());
-            if (m.find()) {
+            while (m.find()) {
                 String candidate = m.group(1);
-                if (!candidate.toUpperCase(Locale.ROOT).startsWith("VLAN")) {
+                String up = candidate.toUpperCase(Locale.ROOT);
+                if (!up.startsWith("VLAN") && !up.contains("VLAN")) {
                     return candidate;
                 }
             }
@@ -277,11 +290,20 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
+    private boolean isHitResponse(String low) {
+        return low.contains("\"success\":true")
+                || low.contains("\"authresult\":\"1\"")
+                || low.contains("\"authresult\":1")
+                || low.contains("\"code\":0")
+                || low.contains("\"result\":\"ok\"");
+    }
+
     private void updateUi() {
         ui.post(() -> {
             statusTarget.setText("TARGET: " + (portalBase != null ? portalBase : DEFAULT_PORTAL_BASE));
             String errSuffix = (lastErrorReason != null && !lastErrorReason.isEmpty()) ? " (" + lastErrorReason + ")" : "";
             statusStats.setText("Tested: " + testedCount + " | Hits: " + hitsCount + " | Limits: " + limitsCount + " | Errors: " + errorsCount + errSuffix);
+            debugTv.setText("LOG: " + lastDebugLine);
             if (hitsList.isEmpty()) {
                 hitsTv.setText("No hits captured yet.");
                 dbTv.setText("No saved hits yet.");
@@ -360,8 +382,9 @@ public class MainActivity extends Activity {
                         if (body == null) {
                             errorsCount++;
                         } else {
+                            lastDebugLine = code + " -> " + trimPreview(body, 150);
                             String low = body.toLowerCase(Locale.ROOT);
-                            if (low.contains("\"success\":true") || low.contains("\"authresult\":\"1\"") || low.contains("\"authresult\":1")) {
+                            if (isHitResponse(low)) {
                                 hitsCount++;
                                 String ts = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
                                 String entry = code + "  [" + ts + "]";
@@ -598,9 +621,15 @@ public class MainActivity extends Activity {
         statusStats = new TextView(this);
         statusStats.setText("Tested: 0 | Hits: 0 | Limits: 0 | Errors: 0");
         statusStats.setTextColor(textMuted);
+        debugTv = new TextView(this);
+        debugTv.setText("LOG: No response yet.");
+        debugTv.setTextColor(Color.parseColor("#FDE68A"));
+        debugTv.setTextSize(12f);
+        debugTv.setPadding(0, 8, 0, 0);
         stCard.addView(statusHdr);
         stCard.addView(statusTarget);
         stCard.addView(statusStats);
+        stCard.addView(debugTv);
         scannerView.addView(stCard);
 
         LinearLayout hitCard = new LinearLayout(this);
