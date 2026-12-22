@@ -174,13 +174,18 @@ public class MainActivity extends Activity {
     private String extractSid(String text) {
         if (text == null || text.isEmpty()) return null;
         String[] patterns = new String[]{
-                "(?:sessionId|session_id|sid|session|token|ticket|uuid)[=:\"']+([a-zA-Z0-9_-]{6,})",
-                "[?&]([a-fA-F0-9]{16,64})(?:&|$|#)",
-                "^\\??([a-fA-F0-9]{16,64})$"
+                "(?:sessionId|session_id|sid|session|token|ticket|uuid)[=:\"']+([a-zA-Z0-9_-]{8,})",
+                "[?&](?:sessionId|sid|token)=([a-zA-Z0-9_-]{8,})",
+                "\\b([a-fA-F0-9]{24,64})\\b"
         };
         for (String p : patterns) {
             Matcher m = Pattern.compile(p, Pattern.CASE_INSENSITIVE).matcher(text.trim());
-            if (m.find()) return m.group(1);
+            if (m.find()) {
+                String candidate = m.group(1);
+                if (!candidate.toUpperCase(Locale.ROOT).startsWith("VLAN")) {
+                    return candidate;
+                }
+            }
         }
         return null;
     }
@@ -188,7 +193,13 @@ public class MainActivity extends Activity {
     private String extractBase(String urlOrText) {
         if (urlOrText == null) return DEFAULT_PORTAL_BASE;
         Matcher m = Pattern.compile("(https?://[^/\\s?#]+)").matcher(urlOrText);
-        return m.find() ? m.group(1) : DEFAULT_PORTAL_BASE;
+        if (m.find()) {
+            String found = m.group(1);
+            if (!found.contains("connectivitycheck.gstatic.com")) {
+                return found;
+            }
+        }
+        return DEFAULT_PORTAL_BASE;
     }
 
     private String[] detectSession(String input) {
@@ -198,9 +209,8 @@ public class MainActivity extends Activity {
         if (!trimmed.isEmpty()) {
             String sidFromInput = extractSid(trimmed);
             if (trimmed.startsWith("?")) {
-                String base = DEFAULT_PORTAL_BASE;
-                if (sidFromInput != null) return new String[]{base, sidFromInput};
-                urls.add(base + "/" + trimmed);
+                if (sidFromInput != null) return new String[]{DEFAULT_PORTAL_BASE, sidFromInput};
+                urls.add(DEFAULT_PORTAL_BASE + "/" + trimmed);
             } else if (trimmed.contains("://")) {
                 String base = extractBase(trimmed);
                 if (sidFromInput != null) return new String[]{base, sidFromInput};
@@ -213,16 +223,14 @@ public class MainActivity extends Activity {
                 String base = extractBase(full);
                 if (sidFromInput != null) return new String[]{base, sidFromInput};
                 urls.add(full);
-                urls.add("http://" + trimmed);
                 urls.add(base);
             }
         }
 
         urls.add(DEFAULT_PORTAL_BASE);
-        urls.add("http://connectivitycheck.gstatic.com/generate_204");
-        urls.add("http://192.168.1.1");
-        urls.add("http://192.168.0.1");
-        urls.add("http://192.168.110.1");
+        urls.add(DEFAULT_PORTAL_BASE + "/");
+        urls.add(DEFAULT_PORTAL_BASE + "/portal");
+        urls.add(DEFAULT_PORTAL_BASE + "/api/portal/init");
 
         for (String u : urls) {
             String body = httpRequest("GET", u, null, 3500);
@@ -271,7 +279,7 @@ public class MainActivity extends Activity {
 
     private void updateUi() {
         ui.post(() -> {
-            statusTarget.setText("TARGET: " + (portalBase != null ? portalBase : "--------"));
+            statusTarget.setText("TARGET: " + (portalBase != null ? portalBase : DEFAULT_PORTAL_BASE));
             String errSuffix = (lastErrorReason != null && !lastErrorReason.isEmpty()) ? " (" + lastErrorReason + ")" : "";
             statusStats.setText("Tested: " + testedCount + " | Hits: " + hitsCount + " | Limits: " + limitsCount + " | Errors: " + errorsCount + errSuffix);
             if (hitsList.isEmpty()) {
@@ -296,14 +304,19 @@ public class MainActivity extends Activity {
         final int delayMs = Math.max(250, parseIntSafe(delInput.getText().toString(), 1800));
         final String urlHint = urlInput.getText().toString().trim();
 
+        if (portalBase == null) {
+            portalBase = DEFAULT_PORTAL_BASE;
+        }
+
         pool = Executors.newFixedThreadPool(threads);
         ui.post(() -> {
             statusHdr.setText("STATUS: RUNNING");
             statusHdr.setTextColor(Color.parseColor("#34D399"));
+            statusTarget.setText("TARGET: " + portalBase);
         });
 
         while (running) {
-            if (portalBase == null || sessionId == null) {
+            if (sessionId == null) {
                 ui.post(() -> {
                     sessionTv.setText("  Detecting...");
                     sessionTv.setTextColor(Color.parseColor("#FACC15"));
@@ -325,6 +338,7 @@ public class MainActivity extends Activity {
                 ui.post(() -> {
                     sessionTv.setText("  OK: " + sessionId);
                     sessionTv.setTextColor(Color.parseColor("#34D399"));
+                    statusTarget.setText("TARGET: " + portalBase);
                 });
             }
 
@@ -578,7 +592,7 @@ public class MainActivity extends Activity {
         statusHdr.setTextColor(Color.parseColor("#FACC15"));
         statusHdr.setTypeface(Typeface.DEFAULT_BOLD);
         statusTarget = new TextView(this);
-        statusTarget.setText("TARGET: --------");
+        statusTarget.setText("TARGET: " + DEFAULT_PORTAL_BASE);
         statusTarget.setTextColor(cyan);
         statusTarget.setTextSize(16f);
         statusStats = new TextView(this);
@@ -662,6 +676,8 @@ public class MainActivity extends Activity {
                         sessionTv.setTextColor(Color.parseColor("#34D399"));
                         statusTarget.setText("TARGET: " + portalBase);
                     } else {
+                        portalBase = DEFAULT_PORTAL_BASE;
+                        statusTarget.setText("TARGET: " + portalBase);
                         sessionTv.setText("  Not detected" + (lastErrorReason != null ? " (" + lastErrorReason + ")" : ""));
                         sessionTv.setTextColor(Color.parseColor("#F87171"));
                     }
