@@ -240,6 +240,7 @@ public class MainActivity extends Activity {
             }
         }
 
+        urls.add("http://connectivitycheck.gstatic.com/generate_204");
         urls.add(DEFAULT_PORTAL_BASE);
         urls.add(DEFAULT_PORTAL_BASE + "/");
         urls.add(DEFAULT_PORTAL_BASE + "/portal");
@@ -395,9 +396,11 @@ public class MainActivity extends Activity {
                             } else if (low.contains("limit") || low.contains("exceed") || low.contains("too many")) {
                                 limitsCount++;
                                 sessionId = null;
+                                sessionUses = 0;
                                 sleepSafe(5000);
-                            } else if (low.contains("expired") || low.contains("invalid session")) {
+                            } else if (low.contains("expired") || low.contains("invalid session") || low.contains("session timed out") || low.contains("timed out")) {
                                 sessionId = null;
+                                sessionUses = 0;
                             }
                         }
                         updateUi();
